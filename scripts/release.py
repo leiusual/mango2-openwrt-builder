@@ -135,14 +135,14 @@ def verify(repo, config, output):
     (output / 'release-notes.md').write_text(f'''GL.iNet **GL-MG1300（Mango 2）** 测试固件，不能用于 MT1300 或 NanoPi Zero2。
 
 - 自有版本：`{tag}`；构建仓库 commit：`{metadata['builder_commit']}`。
-- 源码：OpenWrt PR #{config['source_pr']}，固定 commit `{config['source_commit']}`，包含本仓库 QMI 网关路由修正及上游 `board.json` tmpfs 回移植补丁。
+- 源码：OpenWrt PR #{config['source_pr']}，固定 commit `{config['source_commit']}`，包含上游 `board.json` tmpfs 回移植补丁及 DJI IG832（`2ca3:4006`）内核驱动补丁。
 - 这不是 OpenWrt 官方稳定版，也不是 GL.iNet 原厂固件；构建与镜像检查通过，实机功能仍待验收。
-- 默认 LAN：`192.168.8.1/24`；包含 LuCI HTTPS、QMI、Modem 串口、短信 CLI、USB 诊断及 WireGuard，以及 DJI `2ca3:4006` 驱动绑定 hotplug。
+- 默认 LAN：`192.168.8.1/24`；包含 LuCI HTTPS、ModemManager（QMI 原生双栈拨号及短信/信号管理）、USB 诊断及 WireGuard。
 - 全新配置：hostname `Mango`；双频 Wi-Fi `Mango`，国家 `CN`，默认开启且不设密码；安装和升级均不保留配置，首次启动后按需设置。
 - `*-sysupgrade.bin` 是 MG1300 镜像；`*-build-output.tar.gz` 保存完整输出及匹配的软件包；`*-build-info.tar.gz` 保存配置、源码差异及构建日志。
 - `SHA256SUMS` 校验上述文件与 `build-metadata.json`。安装和验收请阅读[该版本 README](https://github.com/{repository}/blob/{tag}/README.md)。
 
-DJI hotplug 沿用现有设备上使用的脚本；新镜像仍需验证冷启动和热插拔，APN 和拨号接口需按实际网络配置。
+DJI IG832（`2ca3:4006`）通过内核补丁原生绑定 `option`（接口 0–3）和 `qmi_wwan`（接口 4），保持模块原厂 QMI 模式无双层 NAT；新镜像仍需验收冷启动、热插拔和 ModemManager 断线重连。
 ''')
 
 

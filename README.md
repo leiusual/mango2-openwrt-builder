@@ -11,17 +11,16 @@
 | 功能 | 软件包 |
 | --- | --- |
 | LuCI HTTPS 管理界面 | `luci-ssl` |
-| QMI 拨号及 LuCI 配置 | `kmod-usb-net-qmi-wwan`、`uqmi`、`luci-proto-qmi` |
-| Modem AT 串口 | `kmod-usb-serial-option` |
-| 按需读取、发送和删除短信（CLI） | `sms-tool`，命令名 `sms_tool` |
+| 4G 模块内核驱动（QMI + AT 串口） | `kmod-usb-net-qmi-wwan`、`kmod-usb-serial-option` |
+| ModemManager 及 LuCI 配置（含 `mmcli` 信号/短信管理） | `modemmanager`、`luci-proto-modemmanager` |
 | USB 识别与驱动绑定诊断 | `usbutils` |
 | WireGuard 及 LuCI 配置 | `kmod-wireguard`、`wireguard-tools`、`luci-proto-wireguard` |
 
-USB 控制器、无线驱动等由 MG1300 profile 选择；USB 网络/串口底层驱动、QMI、WireGuard 的间接依赖由 `make defconfig` 解析。构建会核对配置片段中的选项是否实际生效。
+USB 控制器、无线驱动等由 MG1300 profile 选择；USB 网络/串口底层驱动、ModemManager（`libqmi`/`libmbim`/`dbus`/`glib2`/`mmcli`）、WireGuard 的间接依赖由 `make defconfig` 解析。构建会核对配置片段中的选项是否实际生效。
 
-IPv6、DHCP、DNS和防火墙使用上游默认值。hostname 默认为 `Mango`；双频 Wi-Fi 的 SSID 默认为 `Mango`、国家为 `CN`，默认开启且不设密码（开放网络），信道和带宽沿用上游硬件检测结果。APN、蜂窝接口、WireGuard Peer 和路由在刷机后按实际网络配置。短信只提供 CLI，不安装短信 LuCI 插件或启用后台轮询。
+IPv6、DHCP、DNS 和防火墙使用上游默认值。hostname 默认为 `Mango`；双频 Wi-Fi 的 SSID 默认为 `Mango`、国家为 `CN`，默认开启且不设密码（开放网络），信道和带宽沿用上游硬件检测结果。APN、蜂窝接口、WireGuard Peer 和路由在刷机后按实际网络配置。
 
-`files/` 作为 OpenWrt 根文件系统 overlay 内置到镜像，并纳入构建输入 SHA256 和 build-info 归档；包含 DJI 模块驱动绑定 hotplug，以及 MG1300 的 LAN IP / hostname / Wi-Fi 默认配置。采用官方 [Firmware Selector](https://firmware-selector.openwrt.org/?version=25.12.6) 的 `uci-defaults` 首次启动脚本方式，在上游生成配置后通过 `uci set` / `uci commit` 应用定制值，不覆盖整份 UCI 配置，也不修改 `config_generate`。参考该方式不改变本项目固定的 PR 源码版本。
+`files/` 作为 OpenWrt 根文件系统 overlay 内置到镜像，并纳入构建输入 SHA256 和 build-info 归档；仅保留 MG1300 的 LAN IP / hostname / Wi-Fi 默认配置。采用官方 [Firmware Selector](https://firmware-selector.openwrt.org/?version=25.12.6) 的 `uci-defaults` 首次启动脚本方式，在上游生成配置后通过 `uci set` / `uci commit` 应用定制值，不覆盖整份 UCI 配置，也不修改 `config_generate`。参考该方式不改变本项目固定的 PR 源码版本。
 
 `files/etc/uci-defaults/99-mango-defaults` 仅保留相对固定源码 `e507084c` 的定制值：
 
@@ -40,9 +39,9 @@ IPv6、DHCP、DNS和防火墙使用上游默认值。hostname 默认为 `Mango`�
 
 | 补丁 | 修改 |
 | --- | --- |
-| `patches/0001-qmi-ipv4-gateway-prefix.patch` | 修正原生 QMI 在 `dhcp=0` 分支中的 IPv4 网关主机路由：`/128` → `/32` |
 | `patches/0002-base-files-board-json-tmpfs.patch` | 回移植上游 OpenWrt 提交 [`220bdab34e25`](https://github.com/openwrt/openwrt/commit/220bdab34e251a6478d924ad36d2a3dd7457cf50)：将静态板级数据持久化在 `/etc/board-base.json`（由 `preinit` 用 `[ -s ]` 校验，空文件可自愈），运行时 `/etc/board.json` 软链到 `/tmp/sysinfo/board.json`（tmpfs） |
 | `patches/0003-wifi-scripts-board-json-tmpfs.patch` | 回移植上游 OpenWrt 提交 [`0a91f73d5336`](https://github.com/openwrt/openwrt/commit/0a91f73d5336a53ee60d743b92c3fcee74b36816)：`wifi-detect.uc` 从 `/etc/board-base.json` 读取基础数据，仅写入 tmpfs 中的 `/tmp/sysinfo/board.json`，避免每次开机重复写闪存及 UBIFS 异常断电导致 0 字节 `board.json` 令双频 Wi-Fi 无法启动 |
+| `patches/0004-kernel-add-dji-ig832-usb-ids.patch` | 向 Linux 6.18 内核新增 `target/linux/generic/hack-6.18/781-usb-net-dji-ig832-modem-support.patch`：在 `option.c`（接口 0–3，`RSVD(4)`）与 `qmi_wwan.c`（接口 4，`QMI_QUIRK_SET_DTR`）中原生注册 DJI IG832（`2ca3:4006`），无需用户态 hotplug 脚本 |
 
 补丁应用前执行 `git apply --check`，应用后检查脚本语法；不适用时停止构建。完整差异随构建信息保存。
 
@@ -54,11 +53,11 @@ IPv6、DHCP、DNS和防火墙使用上游默认值。hostname 默认为 `Mango`�
 | `configs/mango2.config` | 设备和额外软件包选择 |
 | `feeds.conf` | 固定官方 packages、LuCI 提交 |
 | `patches/` | 构建时应用的源码补丁 |
-| `files/` | 内置到固件根目录的文件，包括 DJI USB hotplug 和 Mango 默认配置 |
+| `files/` | 内置到固件根目录的文件（Mango 默认首次启动配置） |
 
 当前源码：`e507084c386fd415a31563a09def0dfa85191b2f`。
 
-当前版本：`OpenWrt-PR24886-e507084c-mango2-r9`。构建不会自动追踪 PR 更新。
+当前版本：`OpenWrt-PR24886-e507084c-mango2-r10`。构建不会自动追踪 PR 更新。
 
 ## 构建与发布
 
@@ -95,27 +94,24 @@ Release 和 `mango2-release-*` Artifact 包含：
 
 全新配置会生成 hostname `Mango` 和双频无密码 Wi-Fi `Mango`（国家 `CN`）；root 沿用上游默认无密码，不通过 workflow 注入密码。两个频段均不显式设置信道，信道和带宽由上游硬件检测生成。可在 LuCI 中设置密码。`files/etc/uci-defaults/99-mango-defaults` 只在首次启动时应用定制值，不包含旧配置迁移逻辑。
 
-在 LuCI 中添加 QMI 接口、填写实际控制设备 `/dev/cdc-wdmX` 和 APN，并加入 `wan` 防火墙区域；WireGuard 的密钥、Peer、路由和防火墙按用途配置。串口设备需核对实际 `/dev/ttyUSBX`，可用 `lsusb`、`lsusb -t` 检查驱动绑定。
+在 LuCI 中添加 **ModemManager** 接口、选择识别到的调制解调器设备路径（如 `/sys/devices/platform/1e1c0000.xhci/usb1/1-1`）、填写 APN 和 `IP type`（如 `ipv4v6`），并加入 `wan` 防火墙区域；WireGuard 的密钥、Peer、路由和防火墙按用途配置。可用 `lsusb`、`lsusb -t` 检查驱动绑定。
 
-### DJI 模块自动绑定
+### DJI 模块原生驱动与 ModemManager 管理
 
-`files/etc/hotplug.d/usb/99-dji-qmi` 来自当前 MG1300 上使用的脚本，限定 DJI IG832 USB ID `2ca3:4006`：接口 0–3 使用 `option`，接口 4 使用 `qmi_wwan`。它处理 USB add 及冷插拔重放事件，不会设置 APN、创建拨号接口或重置模块；其他 USB ID 不受影响。
+`patches/0004-kernel-add-dji-ig832-usb-ids.patch` 在 Linux 6.18.44 内核中直接注册 DJI IG832（`2ca3:4006`）：接口 0–3 绑定 `option`，接口 4 以 `QMI_QUIRK_SET_DTR` 绑定 `qmi_wwan`。模块保持原厂 QMI 模式，不修改模块 NVRAM，无双层 NAT，原生支持 IPv4/IPv6 双栈。
 
-串口动态 ID 引用 `05c6:908b` 的 `RSVD(4)`，避免串口驱动占用接口 4；确认四个串口已绑定后，临时引用 `2c7c:0125` 的 QMI 驱动信息完成绑定，并移除临时 QMI ID。检测到异常接口布局、已有其他驱动或持久的同 ID QMI 规则时停止并记录 `dji-qmi` 日志，不主动解绑设备。
+更换内核大版本（如离开 `6.18`）时需同步调整内核补丁目录名与上下文。内置后的新固件仍需验收冷启动、热插拔和 ModemManager 断线重连。
 
-这两个参考条目已核对 [Linux 6.18 option 驱动](https://github.com/torvalds/linux/blob/v6.18/drivers/usb/serial/option.c)和 [QMI 驱动](https://github.com/torvalds/linux/blob/v6.18/drivers/net/usb/qmi_wwan.c)，当前运行内核为 6.18.44。更换源码/内核或模块 USB 模式后需重新核对；不能视为所有 DJI 模块通用支持。内置后的新固件仍需验收冷启动和热插拔。
+### 信号诊断与短信（`mmcli`）
 
-### 按需读取短信
-
-当前设备已验证 AT 端口为 `/dev/ttyUSB2`，短信存放在模块内部 `ME`：
+ModemManager 接管模块后，统一通过 `mmcli` 查看状态、信号和短信（不再直接操作裸串口）：
 
 ```sh
-sms_tool -d /dev/ttyUSB2 -s ME status
-sms_tool -d /dev/ttyUSB2 -s ME recv
-sms_tool -d /dev/ttyUSB2 -s ME -j recv
+mmcli -L
+mmcli -m 0
+mmcli -m 0 --signal-get
+mmcli -m 0 --messaging-list-sms
 ```
-
-普通输出便于直接阅读；JSON 输出适合程序处理。长短信按分段返回，不自动合并。端口和存储区只作为当前设备示例，不写入全局默认值。
 
 这是 PR 测试固件。刷写方式见 [PR 安装说明](https://github.com/openwrt/openwrt/pull/24886)；从 GL 原厂迁移时不保留配置，刷写前备份并确认恢复方法。**仅用于 MG1300，不能刷入 MT1300。** 编译通过后仍需实机验证网络、无线、USB 和升级功能。
 
@@ -124,7 +120,6 @@ sms_tool -d /dev/ttyUSB2 -s ME -j recv
 ```sh
 python3 -m unittest discover -s tests -v
 python3 scripts/release.py version
-sh -n files/etc/hotplug.d/usb/99-dji-qmi
 sh -n files/etc/uci-defaults/99-mango-defaults
 git diff --check
 ```

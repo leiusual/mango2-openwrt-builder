@@ -26,7 +26,6 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -v
           python3 scripts/release.py version
-          sh -n files/etc/hotplug.d/usb/99-dji-qmi
           sh -n files/etc/uci-defaults/99-mango-defaults
           git diff --check
 
@@ -95,15 +94,14 @@ jobs:
           sh -n package/base-files/files/bin/config_generate
           sh -n package/base-files/files/lib/preinit/82_config_generate
           sh -n package/base-files/files/sbin/sysupgrade
-          sh -n package/network/utils/uqmi/files/lib/netifd/proto/qmi.sh
+          test -s target/linux/generic/hack-6.18/781-usb-net-dji-ig832-modem-support.patch
           git diff --check
           git diff > ../build-info/local-changes.patch
+          cp target/linux/generic/hack-6.18/781-usb-net-dji-ig832-modem-support.patch ../build-info/
 
       - name: Install firmware overlay
         run: |
-          sh -n files/etc/hotplug.d/usb/99-dji-qmi
           sh -n files/etc/uci-defaults/99-mango-defaults
-          test -x files/etc/hotplug.d/usb/99-dji-qmi
           test -x files/etc/uci-defaults/99-mango-defaults
           cp -a files openwrt/files
           cp -a files build-info/files
