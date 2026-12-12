@@ -94,7 +94,7 @@ Release 和 `mango2-release-*` Artifact 包含：
 
 全新配置会生成 hostname `Mango` 和双频无密码 Wi-Fi `Mango`（国家 `CN`）；root 沿用上游默认无密码，不通过 workflow 注入密码。两个频段均不显式设置信道，信道和带宽由上游硬件检测生成。可在 LuCI 中设置密码。`files/etc/uci-defaults/99-mango-defaults` 只在首次启动时应用定制值，不包含旧配置迁移逻辑。
 
-在 LuCI 中添加 **ModemManager** 接口、选择识别到的调制解调器设备路径（如 `/sys/devices/platform/1e1c0000.xhci/usb1/1-1`）、填写 APN 和 `IP type`（如 `ipv4v6`），并加入 `wan` 防火墙区域；WireGuard 的密钥、Peer、路由和防火墙按用途配置。可用 `lsusb`、`lsusb -t` 检查驱动绑定。
+在 LuCI 中添加 **ModemManager** 接口、选择识别到的调制解调器设备路径（如 `/sys/devices/platform/1e1c0000.xhci/usb1/1-1`）、填写 APN 和 `IP type`（如 `ipv4v6`），并将 **Initial EPS Bearer** 设为 **`default`**（否则 LTE 初始附着承载默认仅 `ipv4`，可能导致双栈拨号 IPv6 报 `ip-version-mismatch`），再加入 `wan` 防火墙区域。WireGuard 的密钥、Peer、路由和防火墙按用途配置；经 4G IPv6 回连时建议将 WireGuard 接口 **MTU** 设为 **`1280`**，避免超出 4G 链路 MTU（如电信 `1432`）触发大包黑洞。可用 `lsusb`、`lsusb -t` 检查驱动绑定。
 
 ### DJI 模块原生驱动与 ModemManager 管理
 
