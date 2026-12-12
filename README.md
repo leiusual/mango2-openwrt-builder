@@ -36,11 +36,13 @@ IPv6、DHCP、DNS和防火墙使用上游默认值。hostname 默认为 `Mango`�
 
 脚本仅通过 UCI 设置和提交上述定制值。无线检测与配置生成由上游 [boot](https://github.com/openwrt/openwrt/blob/e507084c386fd415a31563a09def0dfa85191b2f/package/base-files/files/etc/init.d/boot) 和 [无线 hotplug](https://github.com/openwrt/openwrt/blob/e507084c386fd415a31563a09def0dfa85191b2f/package/network/config/wifi-scripts/files/etc/hotplug.d/ieee80211/10-wifi-detect) 负责，默认设置脚本不再调用 `wifi config` 或维护独立日志。脚本成功退出后由系统从 `/etc/uci-defaults/` 删除，后续启动不再执行；只读原件仍保留在 `/rom/etc/uci-defaults/`。UCI 命令失败时返回非零，由系统保留脚本供下次启动执行。
 
-源码只应用一处单行补丁：
+源码仅应用三处最小补丁：
 
 | 补丁 | 修改 |
 | --- | --- |
 | `patches/0001-qmi-ipv4-gateway-prefix.patch` | 修正原生 QMI 在 `dhcp=0` 分支中的 IPv4 网关主机路由：`/128` → `/32` |
+| `patches/0002-base-files-board-json-tmpfs.patch` | 回移植上游 OpenWrt 提交 [`220bdab34e25`](https://github.com/openwrt/openwrt/commit/220bdab34e251a6478d924ad36d2a3dd7457cf50)：将静态板级数据持久化在 `/etc/board-base.json`（由 `preinit` 用 `[ -s ]` 校验，空文件可自愈），运行时 `/etc/board.json` 软链到 `/tmp/sysinfo/board.json`（tmpfs） |
+| `patches/0003-wifi-scripts-board-json-tmpfs.patch` | 回移植上游 OpenWrt 提交 [`0a91f73d5336`](https://github.com/openwrt/openwrt/commit/0a91f73d5336a53ee60d743b92c3fcee74b36816)：`wifi-detect.uc` 从 `/etc/board-base.json` 读取基础数据，仅写入 tmpfs 中的 `/tmp/sysinfo/board.json`，避免每次开机重复写闪存及 UBIFS 异常断电导致 0 字节 `board.json` 令双频 Wi-Fi 无法启动 |
 
 补丁应用前执行 `git apply --check`，应用后检查脚本语法；不适用时停止构建。完整差异随构建信息保存。
 
@@ -56,7 +58,7 @@ IPv6、DHCP、DNS和防火墙使用上游默认值。hostname 默认为 `Mango`�
 
 当前源码：`e507084c386fd415a31563a09def0dfa85191b2f`。
 
-当前版本：`OpenWrt-PR24886-e507084c-mango2-r8`。构建不会自动追踪 PR 更新。
+当前版本：`OpenWrt-PR24886-e507084c-mango2-r9`。构建不会自动追踪 PR 更新。
 
 ## 构建与发布
 

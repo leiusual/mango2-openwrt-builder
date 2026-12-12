@@ -1,0 +1,149 @@
+From 220bdab34e251a6478d924ad36d2a3dd7457cf50 Mon Sep 17 00:00:00 2001
+From: Felix Fietkau <nbd@nbd.name>
+Date: Mon, 28 Sep 2026 11:56:46 +0200
+Subject: [PATCH] base-files: keep the board.d data in board-base.json,
+ board.json in tmpfs
+
+wifi-detect adds runtime wlan data to /etc/board.json. It rewrites the
+file on flash at least twice on every boot: the run before kmodloader
+sees no wiphy and removes the data, and the hotplug run adds it again.
+
+board_detect now writes the board.d data to /etc/board-base.json and
+copies it to /tmp/sysinfo/board.json on every boot. base-files ships
+/etc/board.json as a symlink to the copy in tmpfs, so readers do not
+change. If /etc/board.json is not a symlink, for example a file kept
+across a reflash or a file added to the image, board_detect replaces
+it with the symlink. The sysupgrade overlay backup skips
+board-base.json, as it skips board.json.
+
+If /tmp/board.json exists when board_detect creates board-base.json,
+board_detect uses it instead of running board.d again. That file comes
+from preinit_config_board() or the x86 diag.sh in the same boot. The
+preinit shell holds their exported jshn state, and board.d run from it
+writes an empty object.
+
+Changes in behaviour:
+- Changes to /etc/board.json do not persist. Persistent changes go to
+  /etc/board-base.json.
+- Removing /etc/board.json no longer runs board.d again.
+- board_detect exits 0 when the target file exists. Before, it exited
+  1. As a result, preinit_match_diag_led() in the x86 diag.sh now uses
+  the /tmp/board.json from preinit_config_board().
+
+Signed-off-by: Felix Fietkau <nbd@nbd.name>
+---
+ package/base-files/Makefile                   |  1 +
+ package/base-files/files/bin/board_detect     | 41 ++++++++++++++-----
+ .../files/lib/preinit/82_config_generate      | 13 +++---
+ package/base-files/files/sbin/sysupgrade      |  1 +
+ 4 files changed, 40 insertions(+), 16 deletions(-)
+
+diff --git a/package/base-files/Makefile b/package/base-files/Makefile
+index 740ac8112a5959..a81d8d33b6f3c3 100644
+--- a/package/base-files/Makefile
++++ b/package/base-files/Makefile
+@@ -231,6 +231,7 @@ else
+ 	$(LN) /tmp/run $(1)/var/run
+ endif
+ 	$(LN) /tmp/resolv.conf /tmp/TZ /tmp/localtime $(1)/etc/
++	$(LN) /tmp/sysinfo/board.json $(1)/etc/board.json
+ 
+ 	chmod 0600 $(1)/etc/shadow
+ 	chmod 1777 $(1)/tmp
+diff --git a/package/base-files/files/bin/board_detect b/package/base-files/files/bin/board_detect
+index c4910cb47c44a0..2fe5936c57ebee 100755
+--- a/package/base-files/files/bin/board_detect
++++ b/package/base-files/files/bin/board_detect
+@@ -1,22 +1,41 @@
+ #!/bin/sh
+ 
++BASE_CFG=/etc/board-base.json
++RUNTIME_CFG=/tmp/sysinfo/board.json
++LINK_CFG=/etc/board.json
++PREINIT_CFG=/tmp/board.json
++
+ REAL_CFG=$1
+ 
+-[ -n "$REAL_CFG" ] || REAL_CFG=/etc/board.json
++[ -n "$REAL_CFG" ] || REAL_CFG=$BASE_CFG
+ 
+ if [ -d "/etc/board.d/" ] && [ ! -s "$REAL_CFG" ]; then
+ 	# Use temp file to prevent incomplete file on power-cut, CFG is used by the sourced script to read/write the file
+ 	CFG="$(dirname "$REAL_CFG")/.$(basename "$REAL_CFG").tmp"
+ 	rm -f "$CFG" || exit
+-	for a in $(ls /etc/board.d/*); do
+-		[ -s "$a" ] || continue
+-		(. "$a")
+-	done
+-fi
++	if [ "$REAL_CFG" = "$BASE_CFG" ] && [ -s "$PREINIT_CFG" ]; then
++		mv "$PREINIT_CFG" "$CFG"
++	else
++		for a in $(ls /etc/board.d/*); do
++			[ -s "$a" ] || continue
++			(. "$a")
++		done
++	fi
+ 
+-if [ -s "$CFG" ]; then
+-	mv "$CFG" "$REAL_CFG" || exit
+-else
+-	rm -f "$CFG"
+-	exit 1
++	if [ -s "$CFG" ]; then
++		mv "$CFG" "$REAL_CFG" || exit
++	else
++		rm -f "$CFG"
++		exit 1
++	fi
+ fi
++
++[ -s "$REAL_CFG" ] || exit 1
++[ "$REAL_CFG" = "$BASE_CFG" ] || exit 0
++
++mkdir -p "$(dirname "$RUNTIME_CFG")"
++cp "$BASE_CFG" "$RUNTIME_CFG.tmp" && mv "$RUNTIME_CFG.tmp" "$RUNTIME_CFG" || exit
++
++[ -L "$LINK_CFG" ] && exit 0
++rm -f "$LINK_CFG"
++ln -s "$RUNTIME_CFG" "$LINK_CFG"
+diff --git a/package/base-files/files/lib/preinit/82_config_generate b/package/base-files/files/lib/preinit/82_config_generate
+index e40448d10f65b5..260867699f19e2 100644
+--- a/package/base-files/files/lib/preinit/82_config_generate
++++ b/package/base-files/files/lib/preinit/82_config_generate
+@@ -1,15 +1,18 @@
+ do_config_generate() {
+-	[ -f /etc/board.json ] || {
++	local generate
++
++	[ -s /etc/board-base.json ] || {
+ 		# This allows /etc/board.d/* scripts to use values from the uboot environment
+ 		mkdir -p /tmp/.uci
+ 		[ -f /etc/uci-defaults/30_uboot-envtools ] && (. /etc/uci-defaults/30_uboot-envtools)
+ 
+ 		echo "- generating board file -"
+-		/bin/board_detect /tmp/board.json
+-		mv /tmp/board.json /etc/board.json
+-
+-		/bin/config_generate > /dev/null
++		generate=1
+ 	}
++
++	/bin/board_detect
++
++	[ -n "$generate" ] && /bin/config_generate > /dev/null
+ }
+ 
+ boot_hook_add preinit_main do_config_generate
+diff --git a/package/base-files/files/sbin/sysupgrade b/package/base-files/files/sbin/sysupgrade
+index 8aabad75a422dc..10f218a29dd1c2 100755
+--- a/package/base-files/files/sbin/sysupgrade
++++ b/package/base-files/files/sbin/sysupgrade
+@@ -225,6 +225,7 @@ build_list_of_backup_overlay_files() {
+ 	( cd /overlay/upper/; find .$SAVE_OVERLAY_PATH \( -type f -o -type l \) $find_filter | sed \
+ 		-e 's,^\.,,' \
+ 		-e '\,^/etc/board.json$,d' \
++		-e '\,^/etc/board-base.json$,d' \
+ 		-e '\,^/etc/luci-uploads/\.placeholder,d' \
+ 		-e '\,/[^/]*-opkg$,d' \
+ 		-e '\,/[^/]*\.apk-new$,d' \

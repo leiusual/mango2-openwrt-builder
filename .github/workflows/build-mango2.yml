@@ -91,7 +91,10 @@ jobs:
         run: |
           git apply --check ../patches/*.patch
           git apply ../patches/*.patch
+          sh -n package/base-files/files/bin/board_detect
           sh -n package/base-files/files/bin/config_generate
+          sh -n package/base-files/files/lib/preinit/82_config_generate
+          sh -n package/base-files/files/sbin/sysupgrade
           sh -n package/network/utils/uqmi/files/lib/netifd/proto/qmi.sh
           git diff --check
           git diff > ../build-info/local-changes.patch
